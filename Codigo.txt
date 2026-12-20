@@ -1,0 +1,62 @@
+// Web de la boda de Borja e Noelia: guarda respuestas, canciones y fotos.
+var SHEET_ID  = '1slbgInBhLbj7Lr86fyBft5VlCLTbyNYLnWwd5LZxNWs';   // Hoja "Respuestas boda BeN"
+var FOLDER_ID = '1xFxgPik372Oy9WP_8KeMjXH8PSOYc4cT';              // Carpeta "Fotos de los invitados"
+
+function doGet() { return out({ ok: true }); }
+
+function doPost(e) {
+  try {
+    var d = JSON.parse(e.postData.contents);
+    if (d.tipo === 'rsvp')    return out(guardarRsvp(d));
+    if (d.tipo === 'cancion') return out(guardarCancion(d));
+    if (d.tipo === 'foto')    return out(guardarFoto(d));
+    return out({ ok: false, error: 'tipo desconocido' });
+  } catch (err) {
+    return out({ ok: false, error: String(err) });
+  }
+}
+
+function hoja(nombre, cabecera) {
+  var ss = SpreadsheetApp.openById(SHEET_ID);
+  var sh = ss.getSheetByName(nombre);
+  if (!sh) {
+    sh = ss.insertSheet(nombre);
+    sh.appendRow(cabecera);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, cabecera.length).setFontWeight('bold');
+    var hoja1 = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1');
+    if (hoja1 && hoja1.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(hoja1);
+  }
+  return sh;
+}
+
+function guardarRsvp(d) {
+  var sh = hoja('Asistencia', ['Fecha', '¿Asiste?', 'Nombres', 'Transporte', 'Alergias / necesidades']);
+  var bus = { cambre: 'Sí, desde Cambre', fisterra: 'Sí, desde Fisterra', no: 'No, por su cuenta' }[d.bus] || '';
+  sh.appendRow([new Date(), d.asiste === 'si' ? 'Sí' : 'No', limpia(d.nombres), bus, limpia(d.alergias)]);
+  return { ok: true };
+}
+
+function guardarCancion(d) {
+  var sh = hoja('Canciones', ['Fecha', 'Canción', 'Artista', 'Quién la pide']);
+  sh.appendRow([new Date(), limpia(d.cancion), limpia(d.artista), limpia(d.nombre)]);
+  return { ok: true };
+}
+
+function guardarFoto(d) {
+  var mime = String(d.mime || '');
+  if (!/^(image|video)\//.test(mime)) return { ok: false, error: 'solo fotos o vídeos' };
+  var nombre = (limpia(d.autor) || 'Invitado') + ' - ' + (limpia(d.nombre) || 'foto');
+  var blob = Utilities.newBlob(Utilities.base64Decode(d.datos), mime, nombre);
+  DriveApp.getFolderById(FOLDER_ID).createFile(blob);
+  return { ok: true };
+}
+
+function limpia(s) {
+  s = String(s || '').slice(0, 2000);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;   // evita fórmulas en la hoja
+}
+
+function out(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
